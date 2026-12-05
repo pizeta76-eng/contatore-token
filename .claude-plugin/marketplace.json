@@ -1,0 +1,5 @@
+{
+  "name": "contatore-token",
+  "owner": { "name": "pizeta76-eng" },
+  "plugins": [{ "name": "contatore-token", "source": "./" }]
+}

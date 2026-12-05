@@ -132,8 +132,7 @@ export const register: Register = on => {
         flexDirection="row"
         alignItems="center"
         columnGap={1}
-        flexWrap="nowrap"
-        overflow="hidden"
+        flexWrap="wrap"
         paddingX={1}
       >
         {/* Ogni voce tiene la sua larghezza piena (flexShrink 0): niente «…». */}
@@ -171,11 +170,14 @@ export const register: Register = on => {
           </Box>
         ) : null}
         <Box flexGrow={1} flexShrink={1} />
-        <Button
-          key="nascondi"
-          label="Nascondi"
-          onPress={() => update($, isHidden, () => true)}
-        />
+        {/* Se la riga non basta, il pulsante va a capo invece di tagliarsi. */}
+        <Box flexShrink={0}>
+          <Button
+            key="nascondi"
+            label="Nascondi"
+            onPress={() => update($, isHidden, () => true)}
+          />
+        </Box>
       </Box>
     )
   })

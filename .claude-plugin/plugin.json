@@ -1,6 +1,6 @@
 {
   "name": "contatore-token",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Box sopra il prompt: cache dei prompt, contesto usato, limite settimanale, costo stimato della sessione",
   "types": "./types/index.d.ts"
 }

@@ -174,7 +174,7 @@ export const register: Register = on => {
         <Box flexShrink={0}>
           <Button
             key="nascondi"
-            label="Nascondi"
+            label="✕"
             onPress={() => update($, isHidden, () => true)}
           />
         </Box>

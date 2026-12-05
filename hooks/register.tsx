@@ -136,26 +136,39 @@ export const register: Register = on => {
         overflow="hidden"
         paddingX={1}
       >
-        <Text bold color={cacheMin !== null ? VERDE : SPENTO} wrap="truncate-end">
-          {cacheMin !== null ? `● cache ${cacheMin}` : '○ cache scaduta'}
-        </Text>
-        <Text dimColor>|</Text>
-        {l.percent !== null ? (
-          <Text wrap="truncate-end">
-            {`contesto ${l.tokens !== null ? `${k(l.tokens)} ` : ''}${l.percent}% `}
-            <Text color={tinta}>{'■'.repeat(piene)}</Text>
-            <Text color={SPENTO} dimColor>
-              {'■'.repeat(TACCHE - piene)}
-            </Text>
+        {/* Ogni voce tiene la sua larghezza piena (flexShrink 0): niente «…». */}
+        <Box flexShrink={0}>
+          <Text bold color={cacheMin !== null ? VERDE : SPENTO}>
+            {cacheMin !== null ? `● cache ${cacheMin}` : '○ cache scaduta'}
           </Text>
+        </Box>
+        {l.percent !== null ? (
+          <Box flexShrink={0}>
+            <Text>
+              <Text dimColor>{'| '}</Text>
+              {`contesto ${l.tokens !== null ? `${k(l.tokens)} ` : ''}${l.percent}% `}
+              <Text color={tinta}>{'■'.repeat(piene)}</Text>
+              <Text color={SPENTO} dimColor>
+                {'■'.repeat(TACCHE - piene)}
+              </Text>
+            </Text>
+          </Box>
         ) : null}
-        {l.settimana !== null ? <Text dimColor>|</Text> : null}
         {l.settimana !== null ? (
-          <Text wrap="truncate-end">{`settimana ${Math.round(l.settimana)}%${reset}`}</Text>
+          <Box flexShrink={0}>
+            <Text>
+              <Text dimColor>{'| '}</Text>
+              {`settimana ${Math.round(l.settimana)}%${reset}`}
+            </Text>
+          </Box>
         ) : null}
-        {l.usd !== null ? <Text dimColor>|</Text> : null}
         {l.usd !== null ? (
-          <Text wrap="truncate-end">{`costo API $${l.usd.toFixed(2)}`}</Text>
+          <Box flexShrink={0}>
+            <Text>
+              <Text dimColor>{'| '}</Text>
+              {`costo API $${l.usd.toFixed(2)}`}
+            </Text>
+          </Box>
         ) : null}
         <Box flexGrow={1} flexShrink={1} />
         <Button

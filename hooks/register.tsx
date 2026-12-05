@@ -4,22 +4,25 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Lettura } from '../types'
 
 // Box sopra il prompt, sul modello del tutorial:
-// ● cache 57m | contesto 103k 10% ▬▬▬ | settimana 4% ↻6g17h | costo API $1.07
+// ● cache 57m | contesto 103k 10% ■■■■ | settimana 4% ↻6g17h | costo API $1.07
+//
+// Regola di funzionamento: i numeri si raccolgono negli eventi (fine turno,
+// misura, compattazione); il disegno del box legge soltanto, non scrive.
 
 const lettura = atom({ plugin: 'contatore-token', key: 'lettura' } as const, null)
 const errore = atom({ plugin: 'contatore-token', key: 'errore' } as const, null)
 const isHidden = atom({ plugin: 'contatore-token', key: 'isHidden' } as const, false)
 const adesso = atom({ plugin: 'contatore-token', key: 'adesso' } as const, 0)
 
+const VERDE = '#4caf6e'
+const GIALLO = '#e2a94e'
+const ROSSO = '#e0645b'
+const SPENTO = '#8a8f8c'
+const TACCHE = 10
+
 const k = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : `${n}`)
 
-// Barretta di 10 tacche: piene quanto il contesto usato.
-const barra = (percent: number) => {
-  const piene = Math.max(0, Math.min(10, Math.round(percent / 10)))
-  return { piene: '━'.repeat(piene), vuote: '━'.repeat(10 - piene) }
-}
-
-// Tempo che manca a una data, in forma corta: 6g17h, 3h20m, 45m.
+// Tempo che manca, in forma corta: 6g17h, 3h20m, 45m.
 const mancano = (ms: number) => {
   const minuti = Math.max(0, Math.floor(ms / 60000))
   const giorni = Math.floor(minuti / 1440)
@@ -29,14 +32,13 @@ const mancano = (ms: number) => {
   return `${minuti}m`
 }
 
-// Chiede a Claude Code i numeri della sessione. Non lancia mai: un problema
-// finisce in `errore` e si vede nel box.
-const leggi = async ($: EngineInterface): Promise<Lettura | null> => {
+// Chiede a Claude Code i numeri della sessione e li salva nello stato.
+// Chiamata solo dagli eventi, mai dal disegno.
+const raccogli = async ($: EngineInterface) => {
   try {
     const u = await $.session.usage()
     const sett = u.rateLimits.find(r => r.kind === 'seven_day')
-    await update($, errore, () => null)
-    return {
+    const nuova: Lettura = {
       tokens: u.context.tokens ?? null,
       percent: u.context.percent ?? null,
       cacheViva: u.promptCache?.isWarm ?? false,
@@ -45,16 +47,12 @@ const leggi = async ($: EngineInterface): Promise<Lettura | null> => {
       settimanaReset: sett?.resetsAt ?? null,
       usd: u.cost?.usd ?? null,
     }
+    await update($, lettura, () => nuova)
+    await update($, errore, () => null)
   } catch (err) {
     const testo = err instanceof Error ? err.message : String(err)
     await update($, errore, () => testo)
-    return null
   }
-}
-
-const aggiorna = async ($: EngineInterface) => {
-  const nuova = await leggi($)
-  if (nuova !== null) await update($, lettura, () => nuova)
   const ora = await $.clock.now()
   await update($, adesso, () => ora)
 }
@@ -62,8 +60,8 @@ const aggiorna = async ($: EngineInterface) => {
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const r = await next(e)
-    await aggiorna($)
-    // Un battito al minuto: i minuti della cache e il reset scorrono da soli.
+    await raccogli($)
+    // Un battito al minuto: scorrono i minuti della cache e il reset.
     $.clock.every(60_000, async () => {
       const ora = await $.clock.now()
       await update($, adesso, () => ora)
@@ -71,104 +69,95 @@ export const register: Register = on => {
     return r
   })
 
-  // Claude Code avvisa quando i numeri cambiano: dopo ogni turno e quando
-  // un limite si muove di un punto.
-  on('session.measure', async ($, e, next) => {
+  // Fine di ogni turno della conversazione principale.
+  on('turn.complete', async ($, e, next) => {
     const r = await next(e)
-    await aggiorna($)
+    if (e.agentId === undefined) await raccogli($)
     return r
   })
 
-  // A ogni risposta del modello: il box si muove anche mentre Claude lavora.
-  on('turn.step', async ($, e, next) => {
+  // Claude Code spinge una misura quando contesto, costo o limiti cambiano,
+  // anche a metà turno.
+  on('session.measure', async ($, e, next) => {
     const r = await next(e)
-    await aggiorna($)
+    await raccogli($)
+    return r
+  })
+
+  on('session.compact', async ($, e, next) => {
+    const r = await next(e)
+    await raccogli($)
     return r
   })
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    if (e.props.hasSurvey || (await read($, isHidden))) {
-      return next(e)
-    }
+    if (e.props.hasSurvey || (await read($, isHidden))) return next(e)
 
-    let l = await read($, lettura)
-    if (l === null) {
-      l = await leggi($)
-      const trovata = l
-      if (trovata !== null) await update($, lettura, () => trovata)
-    }
+    const l = await read($, lettura)
     const problema = await read($, errore)
     const battito = await read($, adesso)
     const ora = battito > 0 ? battito : await $.clock.now()
 
     const { Box, Button, Text } = $.ui.resolve(e)
 
-    if (problema !== null || l === null) {
+    if (l === null || problema !== null) {
       return (
-        <Box>
-          <Text dimColor>
+        <Box flexDirection="row" paddingX={1}>
+          <Text dimColor wrap="truncate-end">
             {problema !== null
-              ? `Contatore: lettura non riuscita (${problema}) `
-              : 'Contatore: in attesa della prima risposta '}
+              ? `Contatore: lettura non riuscita (${problema})`
+              : 'Contatore: in attesa della prima risposta'}
           </Text>
         </Box>
       )
     }
 
-    const sep = <Text dimColor> | </Text>
-
-    // Cache: pallino verde con i minuti che restano, grigio se scaduta.
+    // Cache: minuti che restano, verde; grigio se scaduta.
     const cacheMin =
-      l.cacheViva && l.cacheScade !== null ? mancano(l.cacheScade - ora) : null
-    const cache = (
-      <Text color={cacheMin !== null ? 'success' : 'inactive'}>
-        {cacheMin !== null ? `● cache ${cacheMin}` : '○ cache scaduta'}
-      </Text>
-    )
+      l.cacheViva && l.cacheScade !== null && l.cacheScade > ora
+        ? mancano(l.cacheScade - ora)
+        : null
 
-    // Contesto: numeri e barretta; giallo dal 60%, rosso dall'80%.
-    let contesto = null
-    if (l.percent !== null) {
-      const b = barra(l.percent)
-      const tinta = l.percent >= 80 ? 'error' : l.percent >= 60 ? 'warning' : 'success'
-      contesto = (
-        <Text>
-          contesto {l.tokens !== null ? `${k(l.tokens)} ` : ''}
-          {l.percent}%{' '}
-          <Text color={tinta}>{b.piene}</Text>
-          <Text color="inactive">{b.vuote}</Text>
-        </Text>
-      )
-    }
+    // Contesto: tacche piene quanto la percentuale; giallo dal 60%, rosso dall'80%.
+    const pct = l.percent ?? 0
+    const piene = Math.max(0, Math.min(TACCHE, Math.round(pct / 10)))
+    const tinta = pct >= 80 ? ROSSO : pct >= 60 ? GIALLO : VERDE
 
     // Limite settimanale con il conto alla rovescia del reset.
-    let settimana = null
-    if (l.settimana !== null) {
-      const reset =
-        l.settimanaReset !== null
-          ? ` ↻${mancano(Date.parse(l.settimanaReset) - Date.now())}`
-          : ''
-      settimana = (
-        <Text>
-          settimana {l.settimana}%{reset}
-        </Text>
-      )
-    }
-
-    const costo = l.usd !== null ? <Text>costo API ${l.usd.toFixed(2)}</Text> : null
-
-    const pezzi = [cache, contesto, settimana, costo].filter(p => p !== null)
+    const reset =
+      l.settimanaReset !== null ? ` ↻${mancano(Date.parse(l.settimanaReset) - Date.now())}` : ''
 
     return (
-      <Box>
-        <Text>
-          {pezzi.map((p, i) => (
-            <Text key={`p${i}`}>
-              {i > 0 ? sep : null}
-              {p}
-            </Text>
-          ))}{' '}
+      <Box
+        flexDirection="row"
+        alignItems="center"
+        columnGap={1}
+        flexWrap="nowrap"
+        overflow="hidden"
+        paddingX={1}
+      >
+        <Text bold color={cacheMin !== null ? VERDE : SPENTO} wrap="truncate-end">
+          {cacheMin !== null ? `● cache ${cacheMin}` : '○ cache scaduta'}
         </Text>
+        <Text dimColor>|</Text>
+        {l.percent !== null ? (
+          <Text wrap="truncate-end">
+            {`contesto ${l.tokens !== null ? `${k(l.tokens)} ` : ''}${l.percent}% `}
+            <Text color={tinta}>{'■'.repeat(piene)}</Text>
+            <Text color={SPENTO} dimColor>
+              {'■'.repeat(TACCHE - piene)}
+            </Text>
+          </Text>
+        ) : null}
+        {l.settimana !== null ? <Text dimColor>|</Text> : null}
+        {l.settimana !== null ? (
+          <Text wrap="truncate-end">{`settimana ${Math.round(l.settimana)}%${reset}`}</Text>
+        ) : null}
+        {l.usd !== null ? <Text dimColor>|</Text> : null}
+        {l.usd !== null ? (
+          <Text wrap="truncate-end">{`costo API $${l.usd.toFixed(2)}`}</Text>
+        ) : null}
+        <Box flexGrow={1} flexShrink={1} />
         <Button
           key="nascondi"
           label="Nascondi"
